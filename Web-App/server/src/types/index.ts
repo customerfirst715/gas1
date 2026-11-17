@@ -4,6 +4,10 @@ export interface Device {
     name: string;
     phoneNumber: string;
     status: 'online' | 'offline';
+    // Immutable timestamp of the first time this device ever registered.
+    // Used for stable device numbering (#1 = oldest). lastSeen changes on every
+    // reconnect/heartbeat, so it must never be used for ordering.
+    firstSeen: Date;
     lastSeen: Date;
     socketId?: string;
     simCards: SimInfo[];

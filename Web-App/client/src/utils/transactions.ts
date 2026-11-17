@@ -134,12 +134,18 @@ export type DeviceStatusFilter = 'all' | 'online' | 'offline';
 
 /**
  * Stable device numbering: oldest-known device gets #1.
- * Uses lastSeen as a proxy for first connection order (oldest lastSeen first),
- * falling back to id so numbering is deterministic across reloads.
+ * Uses the immutable firstSeen timestamp (falling back to lastSeen only for
+ * devices created before this field existed, then id) so a device's number
+ * never changes when it goes offline and reconnects.
  */
 export function getDeviceNumberMap(devices: Device[]): Map<string, number> {
+    const time = (d: Device): number => {
+        const first = d.firstSeen ? new Date(d.firstSeen).getTime() : NaN;
+        if (Number.isFinite(first)) return first;
+        return new Date(d.lastSeen).getTime() || 0;
+    };
     const ordered = [...devices].sort((a, b) => {
-        const t = new Date(a.lastSeen).getTime() - new Date(b.lastSeen).getTime();
+        const t = time(a) - time(b);
         if (t !== 0) return t;
         return a.id.localeCompare(b.id);
     });
@@ -149,6 +155,10 @@ export function getDeviceNumberMap(devices: Device[]): Map<string, number> {
 }
 
 export function sortDevices(devices: Device[], sort: DeviceSortKey): Device[] {
+    const firstSeenTime = (d: Device): number => {
+        const t = d.firstSeen ? new Date(d.firstSeen).getTime() : NaN;
+        return Number.isFinite(t) ? t : new Date(d.lastSeen).getTime() || 0;
+    };
     const list = [...devices];
     switch (sort) {
         case 'newest':
@@ -156,9 +166,10 @@ export function sortDevices(devices: Device[], sort: DeviceSortKey): Device[] {
                 (a, b) => new Date(b.lastSeen).getTime() - new Date(a.lastSeen).getTime(),
             );
         case 'oldest':
-            return list.sort(
-                (a, b) => new Date(a.lastSeen).getTime() - new Date(b.lastSeen).getTime(),
-            );
+            return list.sort((a, b) => {
+                const t = firstSeenTime(a) - firstSeenTime(b);
+                return t !== 0 ? t : a.id.localeCompare(b.id);
+            });
         case 'name':
             return list.sort((a, b) =>
                 (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }),

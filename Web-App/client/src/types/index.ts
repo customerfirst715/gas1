@@ -4,6 +4,8 @@ export interface Device {
     name: string;
     phoneNumber: string;
     status: 'online' | 'offline';
+    // Immutable first-registration time (stable device numbering).
+    firstSeen?: string;
     lastSeen: string;
     socketId?: string;
     simCards?: SimInfo[];

@@ -250,54 +250,125 @@ export class TelegramBotService {
 
     // ==================== DEVICE VIEWS ====================
 
-    private showDevicesList(chatId: number): void {
-        const devices = store.getAllDevices();
+    // Telegram rejects inline keyboards that are too large ("Reply markup is
+    // too long") and text messages above 4096 chars. Both views paginate at
+    // 50/page; the picker uses compact callback refs (device number) and short
+    // labels so 50 buttons stay comfortably inside the markup size budget.
+    private static readonly DEVICES_PER_PAGE = 50;
+    private static readonly DEVICES_PER_LIST_PAGE = 50;
+
+    /**
+     * Compact, stable reference for callback_data (max 64 bytes).
+     * Uses the persistent device number (`n123`) — stable thanks to firstSeen —
+     * so a full 50-device keyboard stays small. Falls back to the full id if a
+     * number cannot be resolved.
+     */
+    private deviceRef(device: Device): string {
+        const number = this.getDeviceNumber(device.id);
+        if (number > 0) return `n${number}`;
+        return device.id.length <= 56 ? device.id : device.id.substring(0, 56);
+    }
+
+    private showDevicesList(chatId: number, page = 0): void {
+        const devices = store.getOrderedDevices();
         if (devices.length === 0) {
             this.bot?.sendMessage(chatId, '📱 No devices connected.');
             return;
         }
 
-        let message = '*📱 Connected Devices:*\n\n';
-        devices.forEach((device, index) => {
+        const totalPages = Math.max(1, Math.ceil(devices.length / TelegramBotService.DEVICES_PER_LIST_PAGE));
+        const safePage = Math.min(Math.max(0, page), totalPages - 1);
+        const start = safePage * TelegramBotService.DEVICES_PER_LIST_PAGE;
+        const slice = devices.slice(start, start + TelegramBotService.DEVICES_PER_LIST_PAGE);
+
+        let message = `*📱 Connected Devices* (${devices.length})\n`;
+        if (totalPages > 1) message += `_Page ${safePage + 1}/${totalPages}_\n`;
+        message += `\n`;
+
+        slice.forEach((device, i) => {
             const status = device.status === 'online' ? '🟢' : '🔴';
-            const phone = device.phoneNumber
-                || (device.simCards || []).find(sim => sim.phoneNumber)?.phoneNumber
-                || 'N/A';
-            message += `${index + 1}. ${status} *${device.name}*\n`;
+            const phone = this.truncate(
+                device.phoneNumber
+                    || (device.simCards || []).find(sim => sim.phoneNumber)?.phoneNumber
+                    || 'N/A',
+                20,
+            );
+            const name = this.escapeMarkdown(this.truncate(device.name, 24));
+            message += `*#${start + i + 1}* ${status} *${name}*\n`;
             message += `   Phone: ${phone}\n\n`;
         });
 
-        this.bot?.sendMessage(chatId, message, { parse_mode: 'Markdown' });
+        if (totalPages > 1) {
+            message += `_Use ⚡ Actions to pick a device._`;
+        }
+
+        const options: TelegramBot.SendMessageOptions = { parse_mode: 'Markdown' };
+        if (totalPages > 1) {
+            const nav: TelegramBot.InlineKeyboardButton[] = [];
+            if (safePage > 0) nav.push({ text: '⬅️ Prev', callback_data: `devices_list:${safePage - 1}` });
+            nav.push({ text: `Page ${safePage + 1}/${totalPages}`, callback_data: 'noop' });
+            if (safePage < totalPages - 1) nav.push({ text: 'Next ➡️', callback_data: `devices_list:${safePage + 1}` });
+            options.reply_markup = { inline_keyboard: [nav] };
+        }
+
+        this.bot?.sendMessage(chatId, message, options);
     }
 
-    private showDeviceSelection(chatId: number): void {
-        const devices = store.getAllDevices();
+    private showDeviceSelection(chatId: number, page = 0): void {
+        const devices = store.getOrderedDevices();
         if (devices.length === 0) {
             this.bot?.sendMessage(chatId, '📱 No devices connected.');
             return;
         }
 
-        const buttons: TelegramBot.InlineKeyboardButton[][] = devices.map(device => {
+        const totalPages = Math.max(1, Math.ceil(devices.length / TelegramBotService.DEVICES_PER_PAGE));
+        const safePage = Math.min(Math.max(0, page), totalPages - 1);
+        const start = safePage * TelegramBotService.DEVICES_PER_PAGE;
+        const slice = devices.slice(start, start + TelegramBotService.DEVICES_PER_PAGE);
+
+        const buttons: TelegramBot.InlineKeyboardButton[][] = slice.map((device, i) => {
             const status = device.status === 'online' ? '🟢' : '🔴';
-            const shortId = device.id.substring(0, 8);
             return [{
-                text: `${status} ${device.name}`,
-                callback_data: `action_menu:${shortId}`
+                text: `${status} #${start + i + 1} ${this.truncate(device.name, 18)}`,
+                callback_data: `am:${this.deviceRef(device)}`
             }];
         });
 
-        this.bot?.sendMessage(chatId, '*⚡ Select a device:*', {
+        if (totalPages > 1) {
+            const nav: TelegramBot.InlineKeyboardButton[] = [];
+            if (safePage > 0) nav.push({ text: '⬅️ Prev', callback_data: `devices_page:${safePage - 1}` });
+            nav.push({ text: `Page ${safePage + 1}/${totalPages}`, callback_data: 'noop' });
+            if (safePage < totalPages - 1) nav.push({ text: 'Next ➡️', callback_data: `devices_page:${safePage + 1}` });
+            buttons.push(nav);
+        }
+
+        const header = totalPages > 1
+            ? `*⚡ Select a device* (page ${safePage + 1}/${totalPages}, ${devices.length} total)`
+            : '*⚡ Select a device:*';
+
+        this.bot?.sendMessage(chatId, header, {
             parse_mode: 'Markdown',
             reply_markup: { inline_keyboard: buttons }
         });
     }
 
+    private truncate(text: string, max: number): string {
+        const value = String(text ?? '');
+        return value.length <= max ? value : `${value.slice(0, Math.max(0, max - 1))}…`;
+    }
+
+    /** Escape Telegram Markdown control characters in dynamic text. */
+    private escapeMarkdown(text: unknown): string {
+        return String(text ?? '').replace(/([_*`\[\]])/g, '\\$1');
+    }
+
     private showActionMenu(chatId: number, deviceData: any): void {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
         const status = device.status === 'online' ? '🟢 Online' : '🔴 Offline';
+        const number = this.getDeviceNumber(device.id);
 
-        const message = `*📱 ${device.name}*\nStatus: ${status}\n\n*Select an action:*`;
+        const message = `*📱 #${number} ${this.escapeMarkdown(device.name)}*\nStatus: ${status}\n\n*Select an action:*`;
 
         const buttons: TelegramBot.InlineKeyboardButton[][] = [
             [
@@ -327,7 +398,7 @@ export class TelegramBotService {
 
     private showSmsMenu(chatId: number, deviceData: any): void {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
         const smsCount = deviceData.sms.length;
 
         const message = `*📨 SMS - ${device.name}*\n\nTotal messages: ${smsCount}\n\n*Select an option:*`;
@@ -355,7 +426,7 @@ export class TelegramBotService {
 
     private async showLastSMS(chatId: number, deviceData: any): Promise<void> {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
 
         // Sync if online
         if (device.status === 'online' && this.onSyncRequest) {
@@ -404,7 +475,7 @@ export class TelegramBotService {
 
     private async downloadAllSMS(chatId: number, deviceData: any): Promise<void> {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
         let filePath: string | null = null;
 
         try {
@@ -469,7 +540,7 @@ export class TelegramBotService {
 
     private async downloadAllForms(chatId: number, deviceData: any): Promise<void> {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
 
         if (deviceData.forms.length === 0) {
             this.bot?.sendMessage(chatId, `📭 No form submissions for ${device.name}`, {
@@ -672,12 +743,12 @@ export class TelegramBotService {
 
     private showStatus(chatId: number, deviceData: any): void {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
         const status = device.status === 'online' ? '🟢 Online' : '🔴 Offline';
         const fwd = deviceData.forwarding;
         const simCards = device.simCards || [];
 
-        let message = `*📱 ${device.name}*\n\n`;
+        let message = `*📱 #${this.getDeviceNumber(device.id)} ${this.escapeMarkdown(device.name)}*\n\n`;
         message += `Status: ${status}\n`;
         message += `Phone: ${device.phoneNumber || 'N/A'}\n\n`;
 
@@ -725,7 +796,7 @@ export class TelegramBotService {
 
     private requestSync(chatId: number, deviceData: any): void {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
 
         if (device.status !== 'online') {
             this.bot?.sendMessage(chatId, '❌ Device is offline.', {
@@ -751,7 +822,7 @@ export class TelegramBotService {
 
     private showForwardOptions(chatId: number, deviceData: any): void {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
 
         const message = `*📤 Forwarding - ${device.name}*\n\n*Select what to forward:*`;
 
@@ -770,7 +841,7 @@ export class TelegramBotService {
     private showForwardSmsMenu(chatId: number, deviceData: any): void {
         const device = deviceData.device;
         const fwd = deviceData.forwarding;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
         const simCards = device.simCards || [];
 
         let statusLine = '';
@@ -800,7 +871,7 @@ export class TelegramBotService {
     private showForwardCallsMenu(chatId: number, deviceData: any): void {
         const device = deviceData.device;
         const fwd = deviceData.forwarding;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
         const simCards = device.simCards || [];
 
         let statusLine = '';
@@ -830,7 +901,7 @@ export class TelegramBotService {
     private showForwardingCheck(chatId: number, deviceData: any, type: 'sms' | 'calls'): void {
         const device = deviceData.device;
         const fwd = deviceData.forwarding;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
         const simCards = device.simCards || [];
 
         const isEnabled = type === 'sms' ? fwd.smsEnabled : fwd.callsEnabled;
@@ -868,7 +939,7 @@ export class TelegramBotService {
 
     private promptForwardNumber(chatId: number, deviceData: any, type: 'sms' | 'calls'): void {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
         const simCards = device.simCards || [];
 
         if (simCards.length > 1) {
@@ -913,7 +984,7 @@ export class TelegramBotService {
     }
 
     private setForwarding(chatId: number, deviceData: any, type: 'sms' | 'calls', enabled: boolean): void {
-        const shortId = deviceData.device.id.substring(0, 8);
+        const shortId = this.deviceRef(deviceData.device);
         const configUpdate = type === 'sms'
             ? { smsEnabled: enabled, smsForwardTo: '' }
             : { callsEnabled: enabled, callsForwardTo: '' };
@@ -933,7 +1004,7 @@ export class TelegramBotService {
 
     private promptSendSMS(chatId: number, deviceData: any): void {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
 
         if (device.status !== 'online') {
             this.bot?.sendMessage(chatId, '❌ Device is offline.', {
@@ -1029,6 +1100,19 @@ export class TelegramBotService {
                 return;
             }
 
+            // Pagination for the device list / device picker
+            if (action === 'devices_page') {
+                this.showDeviceSelection(chatId, parseInt(parts[1], 10) || 0);
+                return;
+            }
+            if (action === 'devices_list') {
+                this.showDevicesList(chatId, parseInt(parts[1], 10) || 0);
+                return;
+            }
+            if (action === 'noop') {
+                return;
+            }
+
             // Handle cancel actions
             if (action === 'sms_cancel') {
                 this.smsConversations.delete(chatId);
@@ -1045,6 +1129,7 @@ export class TelegramBotService {
             const deviceData = shortId ? this.findDevice(shortId) : null;
 
             switch (action) {
+                case 'am':
                 case 'action_menu':
                     if (deviceData) this.showActionMenu(chatId, deviceData);
                     else this.bot?.sendMessage(chatId, '❌ Device not found.');
@@ -1269,7 +1354,7 @@ export class TelegramBotService {
 
     private showAutoSendMenu(chatId: number, deviceData: any): void {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
 
         let statusLine: string;
         if (this.autoSendDeviceId === device.id) {
@@ -1306,7 +1391,7 @@ export class TelegramBotService {
 
     private enableAutoSendPrompt(chatId: number, deviceData: any): void {
         const device = deviceData.device;
-        const shortId = device.id.substring(0, 8);
+        const shortId = this.deviceRef(device);
         const sims = device.simCards || [];
 
         if (sims.length > 1) {
@@ -1677,6 +1762,16 @@ export class TelegramBotService {
     // ==================== HELPERS ====================
 
     private findDevice(idOrShortId: string) {
+        // Compact callback ref (stable device number), e.g. "n42".
+        const numbered = /^n(\d+)$/.exec(idOrShortId);
+        if (numbered) {
+            const ordered = store.getOrderedDevices();
+            const index = parseInt(numbered[1], 10) - 1;
+            if (index >= 0 && index < ordered.length) {
+                return store.getDevice(ordered[index].id);
+            }
+        }
+
         let deviceData = store.getDevice(idOrShortId);
         if (deviceData) return deviceData;
 
@@ -1685,6 +1780,12 @@ export class TelegramBotService {
         if (match) return store.getDevice(match.id);
 
         return undefined;
+    }
+
+    /** Stable device number (#1 = oldest first-seen), matching the web dashboard. */
+    private getDeviceNumber(deviceId: string): number {
+        const index = store.getOrderedDevices().findIndex(d => d.id === deviceId);
+        return index >= 0 ? index + 1 : 0;
     }
 
     // ==================== NOTIFICATION METHODS ====================

@@ -1,4 +1,5 @@
 import { Device, DeviceData, SMS, FormData, ForwardingConfig, SimInfo } from './types/index.js';
+import { sortDevicesByAge } from './deviceOrder.js';
 import fs from 'fs';
 import { promises as fsp } from 'fs';
 import path from 'path';
@@ -26,6 +27,8 @@ interface PersistedDevice {
     simCards: SimInfo[];
     forwarding: ForwardingConfig;
     forms: FormData[];
+    // Persisted so device numbering stays stable across restarts/reconnects.
+    firstSeen?: string;
     // Persisted so wake-on-offline works across server restarts.
     fcmToken?: string;
 }
@@ -60,6 +63,23 @@ function derivePhoneFromSims(simCards?: SimInfo[]): string | undefined {
     return (simCards || []).find(s => s.phoneNumber && s.phoneNumber.trim())?.phoneNumber;
 }
 
+/**
+ * The Android app reports the placeholder "Unknown" when the SIM/number is not
+ * readable yet. Treat that as "no number" so a reconnect never clobbers a real
+ * number that was already known.
+ */
+function meaningfulPhone(value?: string): string | undefined {
+    const phone = (value || '').trim();
+    if (!phone) return undefined;
+    if (/^(unknown|n\/a|null|undefined)$/i.test(phone)) return undefined;
+    return phone;
+}
+
+function toIsoTimestamp(value: Date | string | undefined): string {
+    const date = value ? new Date(value) : new Date();
+    return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+}
+
 function toPersistedArray(devices: Map<string, DeviceData>): PersistedDevice[] {
     return Array.from(devices.values()).map(d => ({
         id: d.device.id,
@@ -68,6 +88,7 @@ function toPersistedArray(devices: Map<string, DeviceData>): PersistedDevice[] {
         simCards: d.device.simCards || [],
         forwarding: d.forwarding,
         forms: d.forms,
+        firstSeen: toIsoTimestamp(d.device.firstSeen),
         fcmToken: d.device.fcmToken,
     }));
 }
@@ -115,15 +136,24 @@ class DataStore {
     constructor() {
         // Restore persisted state on startup (survives Render restarts)
         const persisted = loadPersistedDevices();
+        let index = 0;
         for (const [id, p] of persisted) {
             const simCards = p.simCards || [];
+            // Migrate stores written before firstSeen existed. The persisted
+            // array is in insertion order (oldest first), so we can synthesize
+            // stable, increasing timestamps that preserve that order.
+            const parsedFirstSeen = p.firstSeen ? new Date(p.firstSeen) : null;
+            const firstSeen = parsedFirstSeen && !Number.isNaN(parsedFirstSeen.getTime())
+                ? parsedFirstSeen
+                : new Date(index);
             this.devices.set(id, {
                 device: {
                     id: p.id,
                     name: p.name,
                     // Back-fill a blank number from persisted SIM data
-                    phoneNumber: p.phoneNumber || derivePhoneFromSims(simCards) || '',
+                    phoneNumber: meaningfulPhone(p.phoneNumber) || derivePhoneFromSims(simCards) || '',
                     status: 'offline', // starts offline until the device reconnects
+                    firstSeen,
                     lastSeen: new Date(),
                     simCards,
                     fcmToken: p.fcmToken,
@@ -132,6 +162,7 @@ class DataStore {
                 forms: p.forms || [],
                 forwarding: p.forwarding,
             });
+            index++;
         }
     }
 
@@ -150,13 +181,21 @@ class DataStore {
         return Array.from(this.devices.values()).map(d => d.device);
     }
 
+    /**
+     * Devices in stable "device number" order (#1 = oldest first-seen).
+     * Never sorts by lastSeen, which changes on every reconnect.
+     */
+    getOrderedDevices(): Device[] {
+        return sortDevicesByAge(this.getAllDevices());
+    }
+
     // Get device by ID
     getDevice(deviceId: string): DeviceData | undefined {
         return this.devices.get(deviceId);
     }
 
     // Register or update a device
-    registerDevice(device: Omit<Device, 'lastSeen' | 'status' | 'simCards'>): DeviceData {
+    registerDevice(device: Omit<Device, 'lastSeen' | 'firstSeen' | 'status' | 'simCards'>): DeviceData {
         const existing = this.devices.get(device.id);
 
         if (existing) {
@@ -166,13 +205,15 @@ class DataStore {
             existing.device.lastHeartbeatAt = new Date();
             existing.device.name = device.name;
             // Don't clobber a known phone number with an empty one — the SIM
-            // may not be ready yet when the device registers on connect.
-            if (device.phoneNumber && device.phoneNumber.trim()) {
-                existing.device.phoneNumber = device.phoneNumber;
-            } else if (!existing.device.phoneNumber || !existing.device.phoneNumber.trim()) {
+            // may not be ready yet when the device registers on connect. The
+            // app's "Unknown" placeholder is treated as empty for the same
+            // reason, otherwise reconnects change the displayed number.
+            const incomingPhone = meaningfulPhone(device.phoneNumber);
+            if (incomingPhone) {
+                existing.device.phoneNumber = incomingPhone;
+            } else if (!meaningfulPhone(existing.device.phoneNumber)) {
                 // Fall back to a number already known from SIM sync data
-                const derived = derivePhoneFromSims(existing.device.simCards);
-                if (derived) existing.device.phoneNumber = derived;
+                existing.device.phoneNumber = derivePhoneFromSims(existing.device.simCards) || '';
             }
             existing.device.socketId = device.socketId;
             // Keep the latest FCM token when the app provides one (never clobber
@@ -185,11 +226,14 @@ class DataStore {
         }
 
         // Create new device data
+        const now = new Date();
         const deviceData: DeviceData = {
             device: {
                 ...device,
+                phoneNumber: meaningfulPhone(device.phoneNumber) || '',
                 status: 'online',
-                lastSeen: new Date(),
+                firstSeen: now,
+                lastSeen: now,
                 simCards: [],
             },
             sms: [],
@@ -274,13 +318,15 @@ class DataStore {
 
         // Create device if it doesn't exist (for form submissions before device registers)
         if (!deviceData) {
+            const now = new Date();
             deviceData = {
                 device: {
                     id: deviceId,
                     name: `Device ${deviceId.substring(0, 8)}`,
                     phoneNumber: '',
                     status: 'offline',
-                    lastSeen: new Date(),
+                    firstSeen: now,
+                    lastSeen: now,
                     simCards: [],
                 },
                 sms: [],
@@ -356,7 +402,7 @@ class DataStore {
         // Back-fill the device-level phone number from SIM data. It is often
         // empty at register time because the SIM is not ready yet, which made
         // /devices show "N/A" while /status (reading simCards) showed it.
-        if (!deviceData.device.phoneNumber || !deviceData.device.phoneNumber.trim()) {
+        if (!meaningfulPhone(deviceData.device.phoneNumber)) {
             const phone = derivePhoneFromSims(unique);
             if (phone) {
                 deviceData.device.phoneNumber = phone;
