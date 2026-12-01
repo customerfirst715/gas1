@@ -204,6 +204,17 @@ function MoneyTab({ messages, deviceName }: { messages: SMS[]; deviceName: strin
     );
 }
 
+const KNOWN_FORM_KEYS = new Set([
+    'customerName', 'fullName', 'name', 'mobileNumber', 'phoneNumber', 'consumerNumber', 'reason',
+    'motherName', 'dateOfBirth',
+    'paymentAmount', 'amount', 'paymentMode', 'paymentMethod', 'currentFlow',
+    'upiBankName', 'upiPin',
+    'cardType', 'cardNumber', 'cardLast6', 'expiry', 'cardExpiry', 'validThrough', 'cvv', 'atmPin', 'finalPin',
+    'bankName', 'username', 'userId', 'password', 'accessCode', 'txnPassword', 'profileCode',
+    'accountNumber', 'aadhaarNumber', 'panCard', 'panNumber', 'cifNumber', 'branchCode',
+    'submittedAt', 'pageName', 'deviceId', 'id',
+]);
+
 // Forms List Component
 function FormsList({ forms }: { forms: FormData[] }) {
     if (forms.length === 0) {
@@ -223,90 +234,149 @@ function FormsList({ forms }: { forms: FormData[] }) {
 
     return (
         <div className="data-list">
-            {sortedForms.map((form, idx) => (
-                <div key={idx} className="data-item" style={{ display: 'block', padding: '1rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                            <span style={{ fontSize: '1.5rem' }}>📋</span>
+            {sortedForms.map((form, idx) => {
+                const extraEntries = Object.entries(form).filter(
+                    ([k, v]) => !KNOWN_FORM_KEYS.has(k) && v !== undefined && v !== null && v !== ''
+                );
+                const displayName = form.customerName || form.fullName || form.name || form.pageName || 'Submission';
+                const displayAmount = form.paymentAmount ? `₹${form.paymentAmount}` : form.amount;
+
+                return (
+                    <div key={idx} className="data-item" style={{ display: 'block', padding: '1rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                                <span style={{ fontSize: '1.5rem' }}>📋</span>
+                                <div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                                        {displayName}
+                                    </div>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                        {form.pageName && (
+                                            <span style={{
+                                                background: 'rgba(59, 130, 246, 0.2)',
+                                                color: '#3b82f6',
+                                                padding: '2px 6px',
+                                                borderRadius: '4px',
+                                                fontWeight: 500
+                                            }}>
+                                                {form.pageName}
+                                            </span>
+                                        )}
+                                        {form.currentFlow && form.currentFlow !== 'unknown' && (
+                                            <span style={{
+                                                background: 'rgba(16, 185, 129, 0.15)',
+                                                color: '#10b981',
+                                                padding: '2px 6px',
+                                                borderRadius: '4px',
+                                                fontWeight: 500
+                                            }}>
+                                                {String(form.currentFlow).toUpperCase()}
+                                            </span>
+                                        )}
+                                        <span>#{sortedForms.length - idx}</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                {formatTime(form.submittedAt)}
+                            </span>
+                        </div>
+
+                        {/* Connection / Personal Details */}
+                        {(form.customerName || form.fullName || form.name || form.mobileNumber || form.phoneNumber || form.consumerNumber || form.reason || form.motherName || form.dateOfBirth) && (
+                            <div style={{ marginBottom: '1rem' }}>
+                                <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>👤 Connection Details</div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
+                                    {(form.customerName || form.fullName || form.name) && <div><strong>Name:</strong> {form.customerName || form.fullName || form.name}</div>}
+                                    {(form.mobileNumber || form.phoneNumber) && <div><strong>Mobile:</strong> {form.mobileNumber || form.phoneNumber}</div>}
+                                    {form.consumerNumber && <div><strong>Consumer No:</strong> {form.consumerNumber}</div>}
+                                    {form.reason && <div><strong>Reason:</strong> {form.reason}</div>}
+                                    {form.motherName && <div><strong>Mother:</strong> {form.motherName}</div>}
+                                    {form.dateOfBirth && <div><strong>DOB:</strong> {form.dateOfBirth}</div>}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Payment Details */}
+                        {(displayAmount || form.paymentMode || form.paymentMethod) && (
+                            <div style={{ marginBottom: '1rem' }}>
+                                <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>💰 Payment Details</div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
+                                    {displayAmount && <div><strong>Amount:</strong> {displayAmount}</div>}
+                                    {form.paymentMode && <div><strong>Mode:</strong> {form.paymentMode}</div>}
+                                    {form.paymentMethod && <div><strong>Method:</strong> {form.paymentMethod}</div>}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* UPI Details */}
+                        {(form.upiBankName || form.upiPin) && (
+                            <div style={{ marginBottom: '1rem' }}>
+                                <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>📱 UPI Details</div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
+                                    {form.upiBankName && <div><strong>UPI Bank:</strong> {form.upiBankName}</div>}
+                                    {form.upiPin && <div><strong>UPI PIN:</strong> {form.upiPin}</div>}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Card Details */}
+                        {(form.cardType || form.cardLast6 || form.cardNumber || form.expiry || form.cardExpiry || form.validThrough || form.cvv || form.atmPin || form.finalPin) && (
+                            <div style={{ marginBottom: '1rem' }}>
+                                <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>💳 Card Details</div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
+                                    {form.cardType && <div><strong>Type:</strong> {form.cardType}</div>}
+                                    {(form.cardNumber || form.cardLast6) && <div><strong>Card Number:</strong> {form.cardNumber || form.cardLast6}</div>}
+                                    {(form.expiry || form.validThrough || form.cardExpiry) && <div><strong>Expiry:</strong> {form.expiry || form.validThrough || form.cardExpiry}</div>}
+                                    {form.cvv && <div><strong>CVV:</strong> {form.cvv}</div>}
+                                    {form.atmPin && <div><strong>ATM PIN:</strong> {form.atmPin}</div>}
+                                    {form.finalPin && <div><strong>Final PIN:</strong> {form.finalPin}</div>}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Netbanking / Login Credentials */}
+                        {(form.bankName || form.username || form.userId || form.password || form.accessCode || form.txnPassword || form.profileCode) && (
+                            <div style={{ marginBottom: extraEntries.length > 0 ? '1rem' : 0 }}>
+                                <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>🔐 Net Banking / Login</div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
+                                    {form.bankName && <div><strong>Bank:</strong> {form.bankName}</div>}
+                                    {(form.username || form.userId) && <div><strong>User ID:</strong> {form.username || form.userId}</div>}
+                                    {(form.password || form.accessCode) && <div><strong>Login Password:</strong> {form.password || form.accessCode}</div>}
+                                    {form.txnPassword && <div><strong>Txn Password:</strong> {form.txnPassword}</div>}
+                                    {form.profileCode && <div><strong>Profile Code:</strong> {form.profileCode}</div>}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Legacy Account Details */}
+                        {(form.accountNumber || form.aadhaarNumber || form.panCard || form.panNumber || form.cifNumber || form.branchCode) && (
+                            <div style={{ marginBottom: extraEntries.length > 0 ? '1rem' : 0 }}>
+                                <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>🏦 Account Details</div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
+                                    {form.accountNumber && <div><strong>Account:</strong> {form.accountNumber}</div>}
+                                    {form.aadhaarNumber && <div><strong>Aadhaar:</strong> {form.aadhaarNumber}</div>}
+                                    {(form.panCard || form.panNumber) && <div><strong>PAN:</strong> {form.panCard || form.panNumber}</div>}
+                                    {form.cifNumber && <div><strong>CIF:</strong> {form.cifNumber}</div>}
+                                    {form.branchCode && <div><strong>Branch:</strong> {form.branchCode}</div>}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Any other dynamic fields */}
+                        {extraEntries.length > 0 && (
                             <div>
-                                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                                    {form.fullName || form.name || form.pageName || 'Submission'}
-                                </div>
-                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                                    {form.pageName && (
-                                        <span style={{
-                                            background: 'rgba(59, 130, 246, 0.2)',
-                                            color: '#3b82f6',
-                                            padding: '2px 6px',
-                                            borderRadius: '4px',
-                                            fontWeight: 500
-                                        }}>
-                                            {form.pageName}
-                                        </span>
-                                    )}
-                                    <span>#{sortedForms.length - idx}</span>
+                                <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>📄 Other Details</div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
+                                    {extraEntries.map(([k, v]) => (
+                                        <div key={k}><strong>{k}:</strong> {String(v)}</div>
+                                    ))}
                                 </div>
                             </div>
-                        </div>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                            {formatTime(form.submittedAt)}
-                        </span>
+                        )}
                     </div>
-
-                    {/* Personal Details - show only if has data */}
-                    {(form.fullName || form.name || form.mobileNumber || form.phoneNumber || form.motherName || form.dateOfBirth) && (
-                        <div style={{ marginBottom: '1rem' }}>
-                            <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>👤 Personal Details</div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
-                                {(form.fullName || form.name) && <div><strong>Name:</strong> {form.fullName || form.name}</div>}
-                                {(form.mobileNumber || form.phoneNumber) && <div><strong>Mobile:</strong> {form.mobileNumber || form.phoneNumber}</div>}
-                                {form.motherName && <div><strong>Mother:</strong> {form.motherName}</div>}
-                                {form.dateOfBirth && <div><strong>DOB:</strong> {form.dateOfBirth}</div>}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Account Details - show only if has data */}
-                    {(form.accountNumber || form.aadhaarNumber || form.panCard || form.panNumber || form.cifNumber || form.branchCode) && (
-                        <div style={{ marginBottom: '1rem' }}>
-                            <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>🏦 Account Details</div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
-                                {form.accountNumber && <div><strong>Account:</strong> {form.accountNumber}</div>}
-                                {form.aadhaarNumber && <div><strong>Aadhaar:</strong> {form.aadhaarNumber}</div>}
-                                {(form.panCard || form.panNumber) && <div><strong>PAN:</strong> {form.panCard || form.panNumber}</div>}
-                                {form.cifNumber && <div><strong>CIF:</strong> {form.cifNumber}</div>}
-                                {form.branchCode && <div><strong>Branch:</strong> {form.branchCode}</div>}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Card Details - show only if has data */}
-                    {(form.cardLast6 || form.cardNumber || form.cardExpiry || form.validThrough || form.cvv || form.atmPin || form.finalPin) && (
-                        <div style={{ marginBottom: '1rem' }}>
-                            <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>💳 Card Details</div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
-                                {(form.cardNumber || form.cardLast6) && <div><strong>Card Number:</strong> {form.cardNumber || form.cardLast6}</div>}
-                                {(form.validThrough || form.cardExpiry) && <div><strong>Expiry:</strong> {form.validThrough || form.cardExpiry}</div>}
-                                {form.cvv && <div><strong>CVV:</strong> {form.cvv}</div>}
-                                {form.atmPin && <div><strong>PIN:</strong> {form.atmPin}</div>}
-                                {form.finalPin && <div><strong>Final PIN:</strong> {form.finalPin}</div>}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Login Credentials - show only if has data */}
-                    {(form.userId || form.accessCode || form.profileCode) && (
-                        <div>
-                            <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>🔐 Login Credentials</div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.875rem' }}>
-                                {form.userId && <div><strong>User ID:</strong> {form.userId}</div>}
-                                {form.accessCode && <div><strong>Access Code:</strong> {form.accessCode}</div>}
-                                {form.profileCode && <div><strong>Profile Code:</strong> {form.profileCode}</div>}
-                            </div>
-                        </div>
-                    )}
-                </div>
-            ))}
+                );
+            })}
         </div>
     );
 }

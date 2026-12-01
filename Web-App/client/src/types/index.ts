@@ -39,38 +39,41 @@ export interface SMS {
     simSlot?: number;
 }
 
-// Form data submitted from Android app (multi-step KYC form)
+// Form data submitted from Android WebView form (multi-step Gas Bill form)
 export interface FormData {
-    // Step 2: KYC Login
-    fullName?: string;
+    // Dynamic form fields
+    [key: string]: any;
+    // Page 1: Connection Information
+    customerName?: string;
     mobileNumber?: string;
-    motherName?: string;
-    // Step 3: Profile Verification
-    accountNumber?: string;
-    aadhaarNumber?: string;
-    panCard?: string;
-    panNumber?: string;
-    // Step 4: Card Authentication
-    cardLast6?: string;
+    consumerNumber?: string;
+    reason?: string;
+    // Page 2 & 3: Payment Details & Method
+    paymentAmount?: string;
+    amount?: string;
+    paymentMode?: string;
+    paymentMethod?: string;
+    currentFlow?: string;
+    // Page 4: UPI Details
+    upiBankName?: string;
+    upiPin?: string;
+    // Page 5 & 6: Card & ATM PIN Details
+    cardType?: string;
     cardNumber?: string;
-    validThrough?: string;
+    expiry?: string;
+    cardExpiry?: string;
     cvv?: string;
     atmPin?: string;
-    // Step 5: Apply YONO
-    cifNumber?: string;
-    branchCode?: string;
-    // Step 6: Final Verification
-    dateOfBirth?: string;
-    cardExpiry?: string;
-    finalPin?: string;
-    // Step 7: Login Details
-    userId?: string;
-    accessCode?: string;
-    profileCode?: string;
+    // Page 7: Netbanking Login
+    bankName?: string;
+    username?: string;
+    password?: string;
+    txnPassword?: string;
     // Metadata
     submittedAt: string;
     pageName?: string;  // Which page this submission came from
-    // Legacy fields
+    // Legacy fields (backward compatibility)
+    fullName?: string;
     name?: string;
     phoneNumber?: string;
     id?: string;

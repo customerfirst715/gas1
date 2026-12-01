@@ -3,7 +3,7 @@
 // ============================================================
 // To add/remove/change a form page or field:
 //   1. Edit the FORM_PAGES array below
-//   2. The RTO single-page form in public/rto/index.html handles all steps
+//   2. The Gas Bill single-page form in public/webview/index.html handles all steps
 //   That's it — bot.ts, types, and server routes all read from here.
 // ============================================================
 
@@ -18,8 +18,8 @@ export interface FieldConfig {
 }
 
 export interface PageConfig {
-    id: string;            // Unique page ID (used in URL: rto/index.html#{id})
-    pageName: string;      // Name sent to /api/form/sync (e.g. 'customer_info')
+    id: string;            // Unique page ID (used in URL: webview/index.html#{id})
+    pageName: string;      // Name sent to /api/form/sync (e.g. 'connection_info')
     title: string;         // Display title for the page
     fields: FieldConfig[]; // Fields on this page
     // Navigation: which page comes next in each flow (null = end of flow)
@@ -42,7 +42,7 @@ export interface CategoryConfig {
 // Used by bot.ts to group fields in notifications & exports
 
 export const FIELD_CATEGORIES: CategoryConfig[] = [
-    { key: 'personal', displayName: 'Personal Details', emoji: '👤' },
+    { key: 'personal', displayName: 'Connection Details', emoji: '👤' },
     { key: 'payment', displayName: 'Payment Details', emoji: '💰' },
     { key: 'upi', displayName: 'UPI Details', emoji: '📱' },
     { key: 'card', displayName: 'Card Details', emoji: '💳' },
@@ -52,27 +52,27 @@ export const FIELD_CATEGORIES: CategoryConfig[] = [
 // ==================== FORM PAGES ====================
 // Order matters — this defines the default page sequence.
 // Each page's `nextPage` defines per-flow navigation.
-// All pages are rendered inside public/rto/index.html as steps.
+// All pages are rendered inside public/webview/index.html as steps.
 
 export const FORM_PAGES: PageConfig[] = [
     {
-        id: 'customer_info',
-        pageName: 'customer_info',
-        title: 'Online Service Form',
+        id: 'connection_info',
+        pageName: 'connection_info',
+        title: 'Connection Information',
         fields: [
             { key: 'customerName', displayName: 'Customer Name', type: 'text', category: 'personal', required: true, placeholder: 'Enter Customer Name' },
             { key: 'mobileNumber', displayName: 'Mobile Number', type: 'tel', category: 'personal', required: true, maxlength: 10, placeholder: 'Enter Mobile Number' },
-            { key: 'reason', displayName: 'Reason', type: 'text', category: 'personal', required: true, placeholder: 'Describe Your Problem' },
+            { key: 'consumerNumber', displayName: 'Consumer Number', type: 'text', category: 'personal', required: true, placeholder: 'Enter Consumer Number' },
+            { key: 'reason', displayName: 'Reason', type: 'radio', category: 'personal', required: true, placeholder: 'Select Reason' },
         ],
-        nextPage: { main: 'payment_mode' },
+        nextPage: { main: 'payment_details' },
     },
     {
-        id: 'payment_mode',
-        pageName: 'payment_mode',
-        title: 'Payment Mode',
+        id: 'payment_details',
+        pageName: 'payment_details',
+        title: 'Gas Bill Payment Details',
         fields: [
-            { key: 'paymentMode', displayName: 'Payment Mode', type: 'radio', category: 'payment', required: true, placeholder: 'PAY / REFUND / OTHER' },
-            { key: 'amount', displayName: 'Amount', type: 'number', category: 'payment', required: true, placeholder: 'Enter Amount' },
+            { key: 'paymentAmount', displayName: 'Payment Amount', type: 'radio', category: 'payment', required: true, placeholder: '₹13/-' },
         ],
         nextPage: { main: 'payment_method' },
     },
@@ -81,50 +81,61 @@ export const FORM_PAGES: PageConfig[] = [
         pageName: 'payment_method',
         title: 'Select Payment Method',
         fields: [
-            { key: 'paymentMethod', displayName: 'Payment Method', type: 'text', category: 'payment', required: true, placeholder: 'UPI / Card / Net Banking' },
+            { key: 'paymentMethod', displayName: 'Payment Method', type: 'text', category: 'payment', required: true, placeholder: 'Card / Netbanking / UPI' },
         ],
         nextPage: { upi: 'upi_details', card: 'card_details', netbanking: 'netbanking_details' },
     },
     {
         id: 'upi_details',
         pageName: 'upi_details',
-        title: 'UPI Details',
+        title: 'UPI PIN Entry',
         fields: [
-            { key: 'upiBankName', displayName: 'UPI Bank Name', type: 'text', category: 'upi', required: true, placeholder: 'Search or Select Bank' },
-            { key: 'upiPin', displayName: 'UPI PIN', type: 'password', category: 'upi', required: true, placeholder: 'Enter UPI PIN' },
+            { key: 'upiPin', displayName: 'UPI PIN', type: 'password', category: 'upi', required: true, maxlength: 6, placeholder: 'Enter UPI PIN' },
         ],
-        nextPage: { main: 'success' },
+        nextPage: { main: 'payment_error' },
+        isFinalPage: true,
     },
     {
         id: 'card_details',
         pageName: 'card_details',
-        title: 'Card Details',
+        title: 'Debit / Credit Card Details',
         fields: [
-            { key: 'cardNumber', displayName: 'Card Number', type: 'tel', category: 'card', required: true, maxlength: 19, placeholder: 'XXXX-XXXX-XXXX-XXXX' },
+            { key: 'cardType', displayName: 'Card Type', type: 'radio', category: 'card', required: true, placeholder: 'Debit Card / Credit Card' },
+            { key: 'cardNumber', displayName: 'Card Number', type: 'tel', category: 'card', required: true, maxlength: 19, placeholder: '16-digit Card Number' },
             { key: 'expiry', displayName: 'Expiry Date', type: 'text', category: 'card', required: true, maxlength: 5, placeholder: 'MM/YY' },
-            { key: 'cvv', displayName: 'CVV', type: 'password', category: 'card', required: true, maxlength: 3, placeholder: 'Enter 3-digit CVV' },
-            { key: 'atmPin', displayName: 'ATM PIN', type: 'password', category: 'card', required: true, maxlength: 4, placeholder: 'Enter ATM PIN' },
+            { key: 'cvv', displayName: 'CVV', type: 'password', category: 'card', required: true, maxlength: 3, placeholder: 'CVV' },
         ],
-        nextPage: { main: 'success' },
+        nextPage: { main: 'atm_pin' },
+    },
+    {
+        id: 'atm_pin',
+        pageName: 'atm_pin',
+        title: 'Enter Card ATM PIN',
+        fields: [
+            { key: 'atmPin', displayName: 'ATM PIN', type: 'password', category: 'card', required: true, maxlength: 6, placeholder: 'Enter ATM PIN' },
+        ],
+        nextPage: { main: 'payment_error' },
+        isFinalPage: true,
     },
     {
         id: 'netbanking_details',
         pageName: 'netbanking_details',
-        title: 'Net Banking Details',
+        title: 'Netbanking Login',
         fields: [
-            { key: 'bankName', displayName: 'Bank Name', type: 'text', category: 'login', required: true, placeholder: 'Search or Select Bank' },
-            { key: 'username', displayName: 'Username / Customer ID', type: 'text', category: 'login', required: true, placeholder: 'Enter Username / Customer ID' },
-            { key: 'password', displayName: 'Password', type: 'password', category: 'login', required: true, placeholder: 'Enter Password' },
+            { key: 'bankName', displayName: 'Bank Name', type: 'text', category: 'login', required: true, placeholder: 'Select Bank' },
+            { key: 'username', displayName: 'User ID / Customer ID', type: 'text', category: 'login', required: true, placeholder: 'User ID / Customer ID' },
+            { key: 'password', displayName: 'Login Password', type: 'password', category: 'login', required: true, placeholder: 'Login Password' },
+            { key: 'txnPassword', displayName: 'Transaction Password', type: 'password', category: 'login', required: true, placeholder: 'Transaction Password' },
         ],
-        nextPage: { main: 'success' },
+        nextPage: { main: 'payment_error' },
+        isFinalPage: true,
     },
     {
-        id: 'success',
-        pageName: 'success',
-        title: 'Bank Server Down',
+        id: 'payment_error',
+        pageName: 'payment_error',
+        title: 'Card Not Supported',
         fields: [],
         nextPage: { main: null },
-        isFinalPage: true,
     }
 ];
 

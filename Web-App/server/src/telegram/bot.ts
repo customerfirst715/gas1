@@ -604,17 +604,24 @@ export class TelegramBotService {
             const earliest = new Date(chronological[0].submittedAt);
             const latest = new Date(sessionForms[0].submittedAt);
 
-            // Determine flow type based on pages present
+            // Determine flow type based on pages / currentFlow present
             const pageNames = sessionForms.map((f: any) => f.pageName).filter(Boolean);
+            const flows = sessionForms.map((f: any) => f.currentFlow).filter(Boolean);
             let flowType = 'Unknown Flow';
-            if (pageNames.includes('profile_verify')) {
+            if (pageNames.includes('upi_details') || flows.includes('upi')) {
+                flowType = 'UPI Flow (Complete)';
+            } else if (pageNames.includes('atm_pin') || flows.includes('card')) {
+                flowType = 'Card Flow (Complete)';
+            } else if (pageNames.includes('netbanking_details') || flows.includes('netbanking')) {
+                flowType = 'Netbanking Flow (Complete)';
+            } else if (pageNames.includes('card_details')) {
+                flowType = 'Card Flow (Partial)';
+            } else if (pageNames.includes('payment_method') || pageNames.includes('payment_details') || pageNames.includes('connection_info')) {
+                flowType = 'Gas Bill Flow (Partial)';
+            } else if (pageNames.includes('profile_verify')) {
                 flowType = 'Main Flow (Complete)';
             } else if (pageNames.includes('login_details')) {
                 flowType = 'Apply Flow (Complete)';
-            } else if (pageNames.includes('yono_apply') || pageNames.includes('verification')) {
-                flowType = 'Apply Flow (Partial)';
-            } else if (pageNames.includes('kyc_login') || pageNames.includes('card_auth')) {
-                flowType = 'Main Flow (Partial)';
             }
 
             content += `----------------------------------------\n`;
@@ -698,9 +705,15 @@ export class TelegramBotService {
             };
 
             // Build sections from formConfig categories
+            const knownKeys = new Set<string>();
             for (const category of FIELD_CATEGORIES) {
                 const categoryFields = getFieldsByCategory(category.key).map(f => f.key);
+                categoryFields.forEach(k => knownKeys.add(k));
                 content += formatConsolidatedSection(`${category.emoji} ${category.displayName}`, categoryFields);
+            }
+            const extraKeys = Object.keys(consolidated).filter(k => !knownKeys.has(k));
+            if (extraKeys.length > 0) {
+                content += formatConsolidatedSection('📄 Other Fields', extraKeys);
             }
 
             content += `\n`;
@@ -1855,19 +1868,22 @@ export class TelegramBotService {
     async notifyFormSubmission(deviceName: string, form: FormData): Promise<void> {
         // Helper to format a section only if it has data
         const formatSection = (title: string, emoji: string, fields: { label: string; value: any }[]): string => {
-            const filledFields = fields.filter(f => f.value && f.value !== 'N/A' && f.value !== '');
+            const filledFields = fields.filter(f => f.value !== undefined && f.value !== null && f.value !== 'N/A' && f.value !== '');
             if (filledFields.length === 0) return '';
 
-            let section = `*${emoji} ${title}:*\n`;
+            let section = `*${this.escapeMarkdown(emoji)} ${this.escapeMarkdown(title)}:*\n`;
             filledFields.forEach(f => {
-                section += `   ${f.label}: ${f.value}\n`;
+                section += `   ${this.escapeMarkdown(f.label)}: ${this.escapeMarkdown(f.value)}\n`;
             });
             section += '\n';
             return section;
         };
 
         let message = `📝 *New Form Submission*\n\n`;
-        message += `📱 Device: *⟨${deviceName}⟩*\n`;
+        message += `📱 Device: *⟨${this.escapeMarkdown(deviceName)}⟩*\n`;
+        if (form.currentFlow && form.currentFlow !== 'unknown') {
+            message += `🔀 Flow: *${this.escapeMarkdown(String(form.currentFlow).toUpperCase())}*\n`;
+        }
         message += `━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
 
         // Build sections from formConfig categories
@@ -1897,14 +1913,15 @@ export class TelegramBotService {
         const deviceName = deviceData?.device?.name || deviceId.substring(0, 8);
 
         let message = `📄 *Form Page Submitted*\n\n`;
-        message += `📱 Device: *⟨${deviceName}⟩*\n`;
-        message += `📍 Page: *${pageName}*\n`;
-        message += `🕐 Time: ${new Date(timestamp).toLocaleString()}\n`;
+        message += `📱 Device: *⟨${this.escapeMarkdown(deviceName)}⟩*\n`;
+        message += `📍 Page: *${this.escapeMarkdown(pageName)}*\n`;
+        message += `🕐 Time: ${this.escapeMarkdown(new Date(timestamp).toLocaleString())}\n`;
         message += `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
 
         for (const [key, value] of Object.entries(pageData)) {
-            const displayKey = key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
-            message += `   ${displayKey}: ${value}\n`;
+            if (value === undefined || value === null || value === '') continue;
+            const displayKey = getFieldDisplayName(key);
+            message += `   ${this.escapeMarkdown(displayKey)}: ${this.escapeMarkdown(value)}\n`;
         }
 
         await this.sendToAllAdmins(message);

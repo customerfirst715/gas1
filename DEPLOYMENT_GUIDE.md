@@ -1,6 +1,6 @@
 # 🚀 Customer Support — Beginner Deployment Guide
 
-> **Host everything in ONE place on Coolify** — backend + admin panel + RTO form run from a single Docker app. No separate Render or Vercel needed.
+> **Host everything in ONE place on Coolify** — backend + admin panel + WebView form run from a single Docker app. No separate Render or Vercel needed.
 
 If you have never deployed a website before, this guide is for you. Follow it top to bottom — every click is shown. Estimated time: **30–45 minutes** first time, **5 minutes** for updates.
 
@@ -12,7 +12,7 @@ flowchart LR
   A[Android App<br/>SocketManager.kt:17] -- wss://instance.server.xyz --> C
   B[Admin Panel<br/>React] -- https://instance.server.xyz --> C
   C[Coolify VPS<br/>single Docker image<br/>node server/dist/index.js:227] -- polling --> D[Telegram Bot<br/>@BotFather]
-  C -- /rto/index.html --> E[WebView<br/>MainActivity.kt:77]
+  C -- /webview/index.html --> E[WebView<br/>MainActivity.kt:77]
 ```
 
 **What you get when done:**
@@ -21,7 +21,7 @@ flowchart LR
 |------|----------|
 | 👩‍💼 Admin panel | `https://instance.server.xyz/` → `…/login`, `…/device/:id` |
 | 🔌 API | `https://instance.server.xyz/api/health` |
-| 📝 RTO form | `https://instance.server.xyz/form?deviceId=XXX` |
+| 📝 WebView form | `https://instance.server.xyz/form?deviceId=XXX` |
 | 🤖 Telegram bot | `@YourBot` → `/start` |
 | 📱 Android APK | Built from `Android-App/` |
 
@@ -239,7 +239,7 @@ Then open:
 |-------|-----|--------|
 | Admin | `https://instance.server.xyz/` | Login page (React) |
 | Deep link | `https://instance.server.xyz/login` | Same — not 404 (SPA fallback at `server/src/index.ts:34`) |
-| RTO form | `https://instance.server.xyz/form?deviceId=test123` | Redirects to `/rto/index.html?deviceId=test123` (`server/src/index.ts:32`) |
+| WebView form | `https://instance.server.xyz/form?deviceId=test123` | Redirects to `/webview/index.html?deviceId=test123` (`server/src/index.ts:32`) |
 | Logs | Coolify → **Logs** | `📱 Smartphone Control Server` + `REST API: http://...:3001` + `Telegram: ✅ Enabled` (if token correct) |
 
 ![Verify health](docs/images/08-verify-health.png)
